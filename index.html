@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Radio Portrait</title>
+<script src="config.js"></script>
+<script src="profile.js"></script>
+<style>
+@font-face { font-family: "HUD"; src: local("ACES07"), local("ACES07 Regular"), local("ACES07-Regular"), url("ACES07_Regular.otf"); }
+:root { --c: #8ff0b0; --unit: #63d68e; --bg: #243433; }
+html, body { margin: 0; background: transparent; overflow: hidden; width: 300px; height: 380px; }
+body { font-family: "HUD", "Arial Narrow", Arial, sans-serif; color: #dfe7e4; }
+
+#panel {
+  position: absolute; left: 6px; top: 6px; width: 288px; height: 362px; box-sizing: border-box;
+  background-color: rgba(36, 52, 51, .92);
+  background-image: radial-gradient(circle, rgba(143, 240, 176, .28) 1px, transparent 1.4px);
+  background-size: 11px 11px; background-position: 3px 3px;
+  border: 2px solid var(--c);
+  opacity: 0; transform: scaleY(.04); transform-origin: 50% 50%;
+  transition: opacity .12s, transform .16s cubic-bezier(.2,.9,.3,1.2), box-shadow .2s;
+}
+body.dim #panel { opacity: .6; transform: none; }
+body.on  #panel { opacity: 1; transform: none; box-shadow: 0 0 12px color-mix(in srgb, var(--c) 55%, transparent);
+  animation: flick .28s steps(1) 1; }
+@keyframes flick { 0%{opacity:.3} 20%{opacity:1} 40%{opacity:.55} 60%{opacity:1} }
+
+#pic {
+  position: absolute; left: 16px; top: 16px; width: 252px; height: 248px; overflow: hidden;
+  background: linear-gradient(#6f8580, #2b3a38);
+}
+#pic img { width: 100%; height: 100%; object-fit: cover; display: block;
+  filter: url(#teal) brightness(.55); transition: filter .15s; }
+body.on #pic img { filter: url(#teal) brightness(1.05); }
+/* dot grid over the picture too, plus faint scanlines */
+#pic::before { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none;
+  background-image: radial-gradient(circle, rgba(170, 240, 200, .22) 1px, transparent 1.4px),
+                    repeating-linear-gradient(to bottom, rgba(0,0,0,.10) 0 1px, transparent 1px 3px);
+  background-size: 11px 11px, auto; background-position: -13px -13px, 0 0; }
+#pic::after { content: ""; position: absolute; left: 0; right: 0; height: 50px; top: -50px; z-index: 3;
+  background: linear-gradient(transparent, rgba(190,255,215,.08), transparent); }
+body.on #pic::after { animation: roll 2.6s linear infinite; }
+@keyframes roll { to { top: 248px; } }
+#noise { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; opacity: 0; mix-blend-mode: screen; transition: opacity .1s; }
+body.on #noise { opacity: .06; }
+
+#tag { position: absolute; z-index: 4; left: 6px; top: 6px; padding: 1px 5px; font-size: 12px; letter-spacing: 1px;
+  color: #10201a; background: var(--c); opacity: 0; }
+body.on #tag:not(:empty) { animation: blink 1s steps(1) infinite; }
+@keyframes blink { 0%{opacity:1} 50%{opacity:.15} }
+#sig { display: none; }
+
+#name { position: absolute; left: 16px; top: 276px; font-size: 30px; line-height: 1; letter-spacing: .5px;
+  color: #e3eae7; white-space: nowrap; }
+#callsign { position: absolute; left: 17px; top: 312px; font-size: 14px; letter-spacing: .5px; color: #c9d3cf; white-space: nowrap; }
+#rankunit { position: absolute; left: 17px; top: 331px; font-size: 14px; letter-spacing: .5px; color: #c9d3cf; white-space: nowrap; }
+#rankunit b { font-weight: normal; color: var(--unit); margin-left: 6px; }
+#rank:empty + b { margin-left: 0; }
+body.on #name { text-shadow: 0 0 6px rgba(220,255,235,.35); }
+
+#meter { position: absolute; right: 16px; bottom: 14px; display: flex; gap: 3px; align-items: flex-end; height: 34px; }
+#meter i { width: 5px; background: var(--c); opacity: .18; }
+#meter i.lit { opacity: 1; }
+
+#status { position: absolute; left: 8px; top: 368px; font: 10px monospace; color: #ff8080;
+  text-shadow: 0 0 3px #000; white-space: nowrap; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <filter id="teal" color-interpolation-filters="sRGB">
+    <!-- desaturated cool teal-gray, a little original colour kept -->
+    <feColorMatrix type="matrix" values="
+      .40 .30 .08 0 .00
+      .18 .58 .12 0 .03
+      .17 .45 .18 0 .03
+      0 0 0 1 0"/>
+  </filter>
+</svg>
+
+<div id="panel">
+  <div id="pic">
+    <img id="img" alt="">
+    <canvas id="noise" width="155" height="165"></canvas>
+    <div id="tag"></div>
+    <div id="sig"></div>
+  </div>
+  <div id="name"></div>
+  <div id="callsign"></div>
+  <div id="rankunit"><span id="rank"></span><b id="unit"></b></div>
+  <div id="meter"></div>
+</div>
+<div id="status"></div>
+
+<script>
+// ---------- settings (config.js, overridable by ?key=value in the URL) ----------
+const C = Object.assign({
+  name: "PILOT", callsign: "", rank: "", unit: "", portrait: "portrait.svg", portraitPosition: "50% 30%",
+  source: "obs", obsMicName: "Mic/Aux", obsPort: 4455, obsPassword: "",
+  thresholdDb: -38, holdMs: 450, idle: "hide", color: "#78ff8c",
+  label: "", showMeter: false, test: false
+}, window.RADIO_CONFIG || {}, window.RADIO_PROFILE || {});
+// older config.js (before callsign/rank existed): adapt it to the new panel
+if (window.RADIO_CONFIG && !("callsign" in window.RADIO_CONFIG)) {
+  const parts = String(C.unit).split("//").map(x => x.trim());
+  if (parts.length > 1) { C.callsign = parts[0]; C.unit = parts.slice(1).join(" "); }
+  if (C.label === "TRANSMITTING") C.label = "";
+  C.showMeter = false;
+  if (C.color === "#78ff8c") C.color = "#8ff0b0";
+}
+for (const [k, v] of new URLSearchParams(location.search)) {
+  if (!(k in C)) continue;
+  C[k] = typeof C[k] === "number" ? Number(v) : typeof C[k] === "boolean" ? (v === "1" || v === "true") : v;
+}
+
+const $ = id => document.getElementById(id);
+document.documentElement.style.setProperty("--c", C.color);
+$("name").textContent = C.name.toUpperCase();
+$("callsign").textContent = C.callsign.toUpperCase();
+$("rank").textContent = C.rank.toUpperCase();
+$("unit").textContent = C.unit.toUpperCase();
+$("tag").textContent = C.label;
+$("img").src = C.portrait;
+$("img").style.objectPosition = C.portraitPosition;
+const BARS = 7;
+if (C.showMeter) for (let i = 0; i < BARS; i++) { const b = document.createElement("i"); b.style.height = (10 + i * 5) + "px"; $("meter").appendChild(b); }
+// shrink long names to fit
+requestAnimationFrame(() => { for (const id of ["name", "callsign", "rankunit"]) { const e = $(id); let s = parseFloat(getComputedStyle(e).fontSize);
+  while (e.scrollWidth > (C.showMeter ? 210 : 256) && s > 10) e.style.fontSize = (--s) + "px"; } });
+
+function status(msg) { $("status").textContent = msg || ""; }
+
+// ---------- speaking state ----------
+let level = -100, lastLoud = 0, speaking = false;
+function feed(db) {               // called whenever a new level arrives
+  level = db;
+  if (db > C.thresholdDb) lastLoud = performance.now();
+}
+function tick() {
+  const now = performance.now();
+  const s = now - lastLoud < C.holdMs;
+  if (s !== speaking) { speaking = s; document.body.className = s ? "on" : (C.idle === "dim" ? "dim" : ""); }
+  // meter: map -60..0 dB to bars
+  const n = Math.round(Math.max(0, Math.min(1, (level + 60) / 60)) * BARS);
+  [...$("meter").children].forEach((b, i) => b.classList.toggle("lit", speaking && i < n));
+    level = Math.max(-100, level - 1.5);  // decay if updates stop
+  requestAnimationFrame(tick);
+}
+document.body.className = C.idle === "dim" ? "dim" : "";
+requestAnimationFrame(tick);
+
+// radio static on the portrait
+(function noise() {
+  const cv = $("noise"), x = cv.getContext("2d"), im = x.createImageData(cv.width, cv.height);
+  (function f() { if (speaking) { for (let i = 0; i < im.data.length; i += 4) { const v = Math.random() * 255; im.data[i] = v * .6; im.data[i+1] = v; im.data[i+2] = v * .65; im.data[i+3] = 255; } x.putImageData(im, 0, 0); }
+    setTimeout(f, 70); })();
+})();
+
+// ---------- source: test ----------
+function startTest() {
+  status("");
+  let t = 0;
+  setInterval(() => { t += 50; const talking = (t % 6000) < 2600; feed(talking ? -20 + Math.random() * 14 - 7 : -70); }, 50);
+}
+
+// ---------- source: browser mic ----------
+async function startMic() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: false } });
+    const ac = new AudioContext(), an = ac.createAnalyser(); an.fftSize = 1024;
+    ac.createMediaStreamSource(stream).connect(an);
+    const buf = new Float32Array(an.fftSize);
+    status("");
+    setInterval(() => { if (ac.state === "suspended") ac.resume(); an.getFloatTimeDomainData(buf);
+      let s = 0; for (const v of buf) s += v * v; feed(20 * Math.log10(Math.sqrt(s / buf.length) + 1e-9) + 3); }, 30);
+  } catch (e) {
+    status("MIC BLOCKED: start OBS with --enable-media-stream, or use source: \"obs\"");
+    setTimeout(startMic, 5000);
+  }
+}
+
+// ---------- source: OBS WebSocket volume meter ----------
+async function sha256b64(str) {
+  const bytes = new TextEncoder().encode(str);
+  let hash;
+  if (window.crypto && crypto.subtle) { try { hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)); } catch (e) {} }
+  if (!hash) hash = sha256(bytes);
+  let bin = ""; for (const b of hash) bin += String.fromCharCode(b); return btoa(bin);
+}
+function sha256(m) { // fallback for pages where crypto.subtle is unavailable
+  const K = [0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+  const H = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+  const l = m.length, n = ((l + 9 + 63) >> 6) << 6, p = new Uint8Array(n); p.set(m); p[l] = 0x80;
+  const dv = new DataView(p.buffer); dv.setUint32(n - 4, l * 8); dv.setUint32(n - 8, Math.floor(l / 0x20000000));
+  const w = new Uint32Array(64), r = (x, k) => (x >>> k) | (x << (32 - k));
+  for (let o = 0; o < n; o += 64) {
+    for (let i = 0; i < 16; i++) w[i] = dv.getUint32(o + i * 4);
+    for (let i = 16; i < 64; i++) { const a = w[i-15], b = w[i-2];
+      w[i] = (w[i-16] + (r(a,7) ^ r(a,18) ^ (a >>> 3)) + w[i-7] + (r(b,17) ^ r(b,19) ^ (b >>> 10))) | 0; }
+    let [a, b, c, d, e, f, g, h] = H;
+    for (let i = 0; i < 64; i++) {
+      const t1 = (h + (r(e,6) ^ r(e,11) ^ r(e,25)) + ((e & f) ^ (~e & g)) + K[i] + w[i]) | 0;
+      const t2 = ((r(a,2) ^ r(a,13) ^ r(a,22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+      h = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b; b = a; a = (t1 + t2) | 0;
+    }
+    [a, b, c, d, e, f, g, h].forEach((v, i) => H[i] = (H[i] + v) | 0);
+  }
+  const out = new Uint8Array(32), odv = new DataView(out.buffer); H.forEach((v, i) => odv.setUint32(i * 4, v >>> 0)); return out;
+}
+
+function startObs() {
+  const ws = new WebSocket("ws://127.0.0.1:" + C.obsPort);
+  let heard = false, seen = [];
+  ws.onmessage = async ev => {
+    const msg = JSON.parse(ev.data);
+    if (msg.op === 0) { // Hello
+      const d = { rpcVersion: 1, eventSubscriptions: 1 << 16 }; // InputVolumeMeters
+      if (msg.d.authentication) {
+        if (!C.obsPassword) { status("OBS WEBSOCKET NEEDS PASSWORD: set obsPassword in config.js"); }
+        const { challenge, salt } = msg.d.authentication;
+        d.authentication = await sha256b64((await sha256b64(C.obsPassword + salt)) + challenge);
+      }
+      ws.send(JSON.stringify({ op: 1, d }));
+    } else if (msg.op === 2) {
+      status("CONNECTED TO OBS, WAITING FOR \"" + C.obsMicName + "\"");
+    } else if (msg.op === 5 && msg.d.eventType === "InputVolumeMeters") {
+      const inputs = msg.d.eventData.inputs;
+      const mic = inputs.find(i => i.inputName === C.obsMicName);
+      if (!mic) { seen = inputs.map(i => i.inputName); status("NO SOURCE \"" + C.obsMicName + "\". OBS HAS: " + seen.join(", ")); return; }
+      if (!heard) { heard = true; status(""); }
+      let peak = 0; for (const ch of mic.inputLevelsMul) peak = Math.max(peak, ch[1] || 0);
+      feed(20 * Math.log10(peak + 1e-9));
+    }
+  };
+  ws.onclose = ev => {
+    status(ev.code === 4009 ? "OBS WEBSOCKET: WRONG PASSWORD" : "CAN'T REACH OBS WEBSOCKET (Tools > WebSocket Server Settings > Enable). RETRYING...");
+    setTimeout(startObs, 3000);
+  };
+}
+
+const force = new URLSearchParams(location.search).get("force"); // preview only
+if (force) { if (force === "on") setInterval(() => feed(-14), 30); }
+else if (C.test) startTest(); else if (C.source === "mic") startMic(); else startObs();
+</script>
+</body>
+</html>
